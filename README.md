@@ -1,4 +1,3 @@
-
 # TP Bus et Réseaux industriels
 
 ENSEA, 3e année, option Électronique et Systèmes Embarqués (ESE), 2026-2027
@@ -15,7 +14,7 @@ La partie STM32 est écrite en C avec la bibliothèque HAL (STM32CubeIDE), la pa
 | TP | Thème | État |
 |----|-------|------|
 | 1 | Bus I²C : interfaçage du BMP280 | Fait |
-| 2 | Interfaçage STM32 - Raspberry Pi | À venir |
+| 2 | Interfaçage STM32 - Raspberry Pi | Fait |
 | 3 | Interface REST | À venir |
 | 4 | Bus CAN | À venir |
 | 5 | Intégration | À venir |
@@ -74,3 +73,55 @@ Au départ, les paramètres de l'oscilloscope n'étaient pas bien réglés et la
 ### Conclusion
 
 La communication I²C avec le BMP280 fonctionne : le capteur est identifié, configuré, et les mesures obtenues sont cohérentes.
+
+## TP2 - Interfaçage STM32 - Raspberry Pi
+
+**Objectif du TP.** Ce TP vise à permettre au Raspberry Pi Zero d'interroger le STM32 par une liaison série : le Raspberry envoie des ordres texte, à la main puis depuis Python, et le STM32 répond avec les mesures du capteur BMP280.
+
+### Mise en route du Raspberry Pi Zero
+
+Nous avons installé Raspberry Pi OS Lite 32 bits avec Raspberry Pi Imager, en réglant le nom d'hôte, l'utilisateur, le Wi-Fi de la salle et SSH. Le port série a été activé sur les broches GPIO avec `enable_uart=1` et `dtoverlay=disable-bt` dans `config.txt`, et retiré de la console du noyau dans `cmdline.txt`. Le Raspberry a obtenu l'adresse 10.112.6.127 par DHCP, auprès du routeur de la salle, et nous nous y sommes connectés en SSH.
+
+### Test du port série en loopback
+
+En reliant TX (broche 8) et RX (broche 10), nous avons testé le port avec picocom, écho local activé. On observe que chaque caractère s'affiche deux fois avec le fil, puis une seule fois sans le fil : ceci montre que les caractères envoyés reviennent bien par la boucle.
+
+![Test du port série en loopback](images/tp2_loopback.png)
+
+### Protocole entre le STM32 et le Raspberry
+
+Le STM32 communique avec le Raspberry sur l'USART1 (PA9/PA10), l'USART2 restant réservée au terminal du PC. Les caractères sont reçus par interruption, puis chaque ordre est traité dans la boucle principale.
+
+| Ordre du Raspberry | Réponse du STM32 | Contenu |
+|--------------------|------------------|---------|
+| GET_T | T=+12.50_C | Température compensée |
+| GET_P | P=102300Pa | Pression compensée |
+| SET_K=1234 | SET_K=OK | Fixe le coefficient K, en 1/100e |
+| GET_K | K=12.34000 | Coefficient K |
+| GET_A | A=125.7000 | Angle |
+
+Nous avons pris l'angle égal à K × T.
+
+| Raspberry Pi | NUCLEO-F446RE |
+|--------------|---------------|
+| Broche 8 (TXD) | PA10 (USART1_RX) : D2 |
+| Broche 10 (RXD) | PA9 (USART1_TX) : D8 |
+| Broche 6 (GND) | GND |
+
+Testé à la main dans picocom, on observe T=+25.94_C et P=099477Pa ; après SET_K=1234, GET_K renvoie bien K=12.34000. Les premiers envois de GET_T et SET_K ont renvoyé ERREUR, puis le même ordre renvoyé a été accepté.
+
+![Test du protocole dans picocom](images/tp2_picocom_protocole.png)
+
+### Commande depuis Python
+
+Nous avons ensuite écrit un script Python avec pyserial, `stm32_protocole.py`, avec une fonction par ordre du protocole. Le script fixe K à 12,34 puis lit la température, la pression et l'angle chaque seconde. On obtient environ 25,3 °C et 994,7 hPa, et l'angle vaut 311,83° : ceci correspond bien à 12,34 × 25,27.
+
+![Lecture des mesures depuis Python](images/tp2_python.png)
+
+### Difficultés rencontrées
+
+L'installation de minicom a échoué, le miroir des paquets renvoyant une erreur 403 : nous avons utilisé picocom à la place. Par ailleurs, avec le capteur débranché, le programme du STM32 s'arrêtait avant de démarrer l'USART1 : nous l'avons modifié pour qu'il réponde même sans capteur.
+
+### Conclusion
+
+Le Raspberry Pi interroge le STM32 par la liaison série, à la main comme depuis Python, et reçoit des mesures de température et de pression cohérentes.
